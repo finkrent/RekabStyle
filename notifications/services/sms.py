@@ -110,7 +110,7 @@ def send_otp_sms(phone_number, code):
     )
 
 
-def send_order_paid_sms_to_customer(phone_number, order_number, total_price):
+def send_order_paid_sms_to_customer(phone_number, order_id, total_price):
     """Notify the buyer that their order was paid successfully.
 
     Panel template placeholders: %token = order number, %token2 = total in
@@ -119,12 +119,12 @@ def send_order_paid_sms_to_customer(phone_number, order_number, total_price):
     return verify_lookup(
         phone_number,
         template=settings.KAVENEGAR_TEMPLATES["ORDER_PAID_CUSTOMER"],
-        token=order_number,
+        token=order_id,
         token2=total_price,
     )
 
 
-def _send_order_paid_sms_to_admin(template_key, order_number, customer_phone, total_price):
+def _send_order_paid_sms_to_admin(template_key, order_id, customer_phone, total_price):
     admin_phone = settings.ADMIN_PHONE_NUMBER
     if not admin_phone:
         logger.warning("ADMIN_PHONE_NUMBER is not configured; skipping admin SMS.")
@@ -132,28 +132,28 @@ def _send_order_paid_sms_to_admin(template_key, order_number, customer_phone, to
     return verify_lookup(
         admin_phone,
         template=settings.KAVENEGAR_TEMPLATES[template_key],
-        token=order_number,
+        token=order_id,
         token2=total_price,
     )
 
 
-def send_order_paid_sms_to_admin(order_number, customer_phone, total_price):
+def send_order_paid_sms_to_admin(order_id, customer_phone, total_price):
     """Notify the site administrator about a new successful payment.
 
     Panel template placeholders: %token = order number, %token2 = total in
     Toman.
     """
     return _send_order_paid_sms_to_admin(
-        "ORDER_PAID_ADMIN", order_number, customer_phone, total_price
+        "ORDER_PAID_ADMIN", order_id, customer_phone, total_price
     )
 
 
-def send_custom_order_paid_sms_to_admin(order_number, customer_phone, total_price):
+def send_custom_order_paid_sms_to_admin(order_id, customer_phone, total_price):
     """Notify the site administrator about a new paid custom-design order.
 
     Panel template placeholders: %token = order number, %token2 = total in
     Toman.
     """
     return _send_order_paid_sms_to_admin(
-        "CUSTOM_ORDER_PAID_ADMIN", order_number, customer_phone, total_price
+        "CUSTOM_ORDER_PAID_ADMIN", order_id, customer_phone, total_price
     )

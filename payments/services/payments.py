@@ -221,7 +221,7 @@ def _send_payment_success_sms(payment):
     order = payment.order
     customer_phone = order.user.phone_number
     try:
-        sms.send_order_paid_sms_to_customer(customer_phone, order.order_number, order.total_price)
+        sms.send_order_paid_sms_to_customer(customer_phone, order.id, order.total_price)
     except Exception:
         logger.exception("Customer payment SMS failed for order %s", order.order_number)
     try:
@@ -230,6 +230,6 @@ def _send_payment_success_sms(payment):
             if getattr(order, "custom_design", None)
             else sms.send_order_paid_sms_to_admin
         )
-        admin_sms(order.order_number, customer_phone, order.total_price)
+        admin_sms(order.order.id, customer_phone, order.total_price)
     except Exception:
         logger.exception("Admin payment SMS failed for order %s", order.order_number)
