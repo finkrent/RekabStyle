@@ -51,6 +51,7 @@ class PaymentInline(admin.StackedInline):
 class OrderAdmin(admin.ModelAdmin):
     list_display = (
         "order_number",
+        "id",
         "customer_phone",
         "status",
         "delivery_method_name",
@@ -58,8 +59,9 @@ class OrderAdmin(admin.ModelAdmin):
         "created_at",
     )
     list_filter = ("status", "created_at")
-    search_fields = ("order_number", "user__phone_number", "user__national_id")
+    search_fields = ("id", "order_number", "user__phone_number", "user__national_id")
     readonly_fields = (
+        "id",
         "order_number",
         "total_price",
         "shipping_address",

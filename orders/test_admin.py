@@ -60,3 +60,46 @@ class OrderAdminDeletionTests(OrderTestBase):
         model_admin = OrderItemOptionAdmin(OrderItemOption, admin.site)
 
         self.assertFalse(model_admin.has_delete_permission(request))
+
+
+class OrderAdminDisplayAndSearchTests(OrderTestBase):
+    def setUp(self):
+        super().setUp()
+        user, _ = self._make_complete_user()
+        self.order = Order.objects.create(
+            pk=900001, order_number="ORDER-A", user=user
+        )
+        self.other_order = Order.objects.create(
+            pk=900002, order_number="ORDER-B", user=user
+        )
+        superuser = User.objects.create_superuser(
+            phone_number="09111111111", password="admin-pass-123"
+        )
+        self.client.force_login(superuser)
+        self.url = reverse("admin:orders_order_changelist")
+
+    def test_order_changelist_displays_id_column(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("id", response.context["cl"].list_display)
+
+    def test_order_changelist_search_finds_order_by_id(self):
+        response = self.client.get(self.url, {"q": str(self.order.pk)})
+
+        self.assertEqual(response.status_code, 200)
+        results = list(response.context["cl"].result_list)
+        self.assertIn(self.order, results)
+        self.assertNotIn(self.other_order, results)
+
+    def test_order_change_page_shows_the_id_as_read_only(self):
+        response = self.client.get(
+            reverse("admin:orders_order_change", args=[self.order.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("id", response.context["adminform"].readonly_fields)
+        self.assertNotIn("id", response.context["adminform"].form.fields)
+        self.assertContains(
+            response, f'<div class="readonly">{self.order.pk}</div>'
+        )
