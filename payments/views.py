@@ -20,9 +20,12 @@ class InitiatePaymentRequest(serializers.Serializer):
     """Body of POST /api/v1/payments/initiate/."""
 
     order_id = serializers.IntegerField(help_text="PK of the user's pending order.")
+    # Inactive methods are accepted here so that an order whose locked method
+    # was deactivated later can still resume its existing session; the service
+    # re-checks activity and rejects a *new* session for an inactive method.
     delivery_method = serializers.SlugRelatedField(
         slug_field="code",
-        queryset=DeliveryMethod.objects.filter(is_active=True),
+        queryset=DeliveryMethod.objects.all(),
         error_messages={
             "does_not_exist": "This delivery method is not available.",
             "required": "Choose a delivery method.",

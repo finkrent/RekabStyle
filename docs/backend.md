@@ -101,6 +101,20 @@ attempt. Pending-payment orders cannot have their items edited. The gateway
 request always sends the customer's phone number and national ID as Zibal's
 `mobile` and `nationalCode` fields for card loading and ownership validation.
 
+A session lives for `PAYMENT_PENDING_TIMEOUT_SECONDS` (30 minutes by default)
+from creation; that deadline is stored on the attempt as `Payment.expires_at`
+and returned to clients as `payment_expires_at`. Resuming an attempt never
+extends it. The scheduled `manage.py expire_payments` task closes the attempts
+whose deadline plus `PAYMENT_EXPIRATION_GRACE_PERIOD_SECONDS` has passed, and
+it never assumes the outcome: every attempt with a numeric Zibal track id is
+verified first. Only a gateway-confirmed unpaid session is failed, together with
+its `pending` order; a payment that completed in the meantime is still recorded
+as success (with the usual SMS). When Zibal is unreachable the attempt is left
+pending and the next run retries it. Attempts flagged `needs_reconciliation`
+and untracked attempts whose initiation never reached the gateway are never
+verified twice; the untracked ones are simply closed after the deadline.
+Customers cannot edit or re-initiate a closed order; they place a new order.
+
 Verification checks the gateway amount in Rial against the stored Toman amount
 multiplied by 10. Row locks make completion idempotent; successful payment and
 order status are committed together before notifications are attempted. If

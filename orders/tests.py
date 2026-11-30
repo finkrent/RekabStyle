@@ -211,10 +211,15 @@ class OrderVisibilityTests(OrderTestBase):
                 "status",
                 "total_price",
                 "delivery_method_name",
+                "payment_status",
+                "payment_expires_at",
                 "created_at",
             },
         )
         self.assertEqual(summary["delivery_method_name"], "Standard delivery")
+        # No payment attempt yet.
+        self.assertIsNone(summary["payment_status"])
+        self.assertIsNone(summary["payment_expires_at"])
         detail = self.client.get(reverse("order-detail", args=[order.pk]))
         self.assertIn("items", detail.data)
 
@@ -1351,6 +1356,9 @@ class DeliveryMethodTests(OrderTestBase):
         user, address = self._make_complete_user()
         order = self._create_order(user, address)
         self.client.force_login(user)
+        # An unknown code fails request validation; an inactive one is rejected
+        # when the session is created, so an order whose locked method was
+        # deactivated later can still resume its existing session.
         for code in ("does-not-exist", inactive.code):
             response = self.client.post(
                 reverse("payment-initiate"),
@@ -1358,7 +1366,9 @@ class DeliveryMethodTests(OrderTestBase):
                 content_type="application/json",
             )
             self.assertEqual(response.status_code, 400)
-            self.assertIn("delivery_method", response.data)
+            self.assertIn(
+                "This delivery method is not available.", str(dict(response.data))
+            )
         self.assertFalse(Payment.objects.exists())
 
     def test_delivery_fee_is_added_when_payment_is_initiated(self):

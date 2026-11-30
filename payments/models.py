@@ -1,4 +1,12 @@
-﻿from django.conf import settings
+"""Payment attempts and their expiration.
+
+A Zibal session locks its order: no item, option, or delivery-method changes
+while an attempt is pending. ``expires_at`` ends that window; once it has
+passed (plus the configured grace period) the ``expire_payments`` command
+verifies the attempt with Zibal and only then closes it, so a customer who
+paid at the last moment is never lost.
+"""
+from django.conf import settings
 from django.db import models
 
 
@@ -28,6 +36,12 @@ class Payment(models.Model):
     needs_reconciliation = models.BooleanField(default=False)
     result_code = models.IntegerField("Gateway result code", null=True, blank=True)
     paid_at = models.DateTimeField("Paid at", null=True, blank=True)
+    # When the pending session stops locking the order. Attempts created
+    # before this column existed are backfilled by migration 0003, so the
+    # expiration command can rely on it for every pending attempt.
+    expires_at = models.DateTimeField(
+        "Expires at", null=True, blank=True, db_index=True
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

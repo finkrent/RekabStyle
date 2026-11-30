@@ -126,7 +126,8 @@ include an item to add it or change its quantity, omit it to remove it. The
 response is the updated order. Only pending orders without a custom design or a
 pending payment attempt can be edited. If an attempt is pending, verify or
 resolve it before changing items; the backend returns `400` and leaves the order
-unchanged.
+unchanged. The delivery method is locked by payment initiation, so changing it
+requires a new order.
 
 ### Custom design (multipart)
 
@@ -153,10 +154,20 @@ source of truth for prices and validation.
 ## Orders
 
 `GET /orders/` returns paginated summaries with `id`, `order_number`, `status`,
-`total_price`, `delivery_method_name`, and `created_at`. Fetch
+`total_price`, `delivery_method_name`, `payment_status`,
+`payment_expires_at`, and `created_at`. Fetch
 `GET /orders/{id}/` for items, options, shipping, delivery, payment status, and
 custom design details. Superuser list responses additionally include
 `customer_full_name`.
+
+While `payment_status` is `pending`, the order is locked and its
+`payment_expires_at` is the end of that window. Show the order in the orders
+section with a "resume payment" action (see Payments); do not offer item
+editing, item removal, or a different delivery method for it, and reset the
+customer's cart. If the customer wants different products, they place a new
+order instead. After the window lapses the backend verifies the attempt with
+Zibal; a confirmed unpaid attempt turns the order `failed`, so offer "order
+again" rather than "resume" for failed orders.
 
 ## Payments
 
@@ -170,9 +181,19 @@ custom design details. Superuser list responses additionally include
 4. Confirm with `POST /payments/verify/` and the preserved `track_id` before
    displaying success.
 
-If initiation reports an existing pending attempt, do not create another
-session. Verify the preserved `track_id` instead. A gateway request failure
-marks that attempt as failed and allows another initiation.
+If initiation reports an existing pending attempt (`"resumed": true`), do not
+create another session: redirect to the returned `payment_url` again. Resuming
+never extends `payment_expires_at` and never changes the delivery method or the
+amount. A gateway request failure marks that attempt as failed and allows
+another initiation.
+
+A session lasts `PAYMENT_PENDING_TIMEOUT_SECONDS` (30 minutes by default). Once
+`payment_expires_at` has passed the customer may still resume it, but a
+scheduled backend task then verifies the attempt with Zibal and only closes
+sessions that are really unpaid; that marks the payment and its pending order
+`failed`. A payment made at the last moment is still recorded as `success`, so
+always keep verifying with `POST /payments/verify/` until the backend reports a
+final state.
 
 The callback query is not proof of payment. Verification is server-side,
 amount-checked, and idempotent. A verified unsuccessful payment changes the

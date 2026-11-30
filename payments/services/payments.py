@@ -19,7 +19,13 @@ class PaymentError(Exception):
 
 
 def initiate_payment(order, callback_url, delivery_method):
-    """Resume or create the order's single active payment session."""
+    """Resume or create the order's single active payment session.
+
+    Creating a session snapshots the delivery method onto the order, sets the
+    total, and stores ``expires_at``. While the attempt is pending the order is
+    locked: items, options, and the delivery method cannot change. A resumed
+    attempt keeps its original expiration (it is not extended on every retry).
+    """
     if not isinstance(delivery_method, DeliveryMethod):
         raise PaymentError("Choose a delivery method.")
     pending_timeout = timedelta(seconds=settings.PAYMENT_PENDING_TIMEOUT_SECONDS)
@@ -85,7 +91,14 @@ def initiate_payment(order, callback_url, delivery_method):
             ]
         )
 
-        payment = Payment.objects.create(order=order, amount=order.total_price)
+        payment = Payment.objects.create(
+            order=order,
+            amount=order.total_price,
+            # This session locks the order until then: no item, option, or
+            # delivery-method changes while it is pending. The expire_payments
+            # command verifies with Zibal after it lapses before closing it.
+            expires_at=timezone.now() + pending_timeout,
+        )
     try:
         track_id = request_payment(
             amount=order.total_price,

@@ -34,9 +34,45 @@ class PaymentSummarySerializer(serializers.ModelSerializer):
             "status",
             "authority",
             "paid_at",
+            "expires_at",
             "created_at",
             "needs_reconciliation",
         ]
+
+
+def latest_payment(order):
+    """The order's newest payment attempt, or None.
+
+    Order querysets prefetch ``payments`` (newest first, per
+    Payment.Meta.ordering), so this costs no extra query there.
+    """
+    return next(iter(order.payments.all()), None)
+
+
+class PaymentStateSerializer(serializers.Serializer):
+    """Field-only serializer mixed into the order serializers.
+
+    DRF merges declared fields from ``Serializer`` bases, so the list and the
+    detail response expose the same payment window. ``payment_status`` tells
+    the client whether the order still waits for a payment, and
+    ``payment_expires_at`` is the moment the latest attempt stops locking the
+    order. A pending attempt past that moment is stale: the customer may still
+    resume it (``POST /payments/initiate/`` returns the same session) until the
+    backend closes it.
+    """
+
+    payment_status = serializers.SerializerMethodField()
+    payment_expires_at = serializers.SerializerMethodField()
+
+    @extend_schema_field(serializers.CharField(allow_null=True))
+    def get_payment_status(self, obj):
+        payment = latest_payment(obj)
+        return payment.status if payment else None
+
+    @extend_schema_field(serializers.DateTimeField(allow_null=True))
+    def get_payment_expires_at(self, obj):
+        payment = latest_payment(obj)
+        return payment.expires_at if payment else None
 
 
 class DeliveryMethodSerializer(serializers.ModelSerializer):
@@ -105,8 +141,12 @@ class CustomDesignSerializer(serializers.ModelSerializer):
         ]
 
 
-class OrderListSerializer(serializers.ModelSerializer):
-    """Compact customer-facing representation used only by the order list."""
+class OrderListSerializer(PaymentStateSerializer, serializers.ModelSerializer):
+    """Compact customer-facing representation used only by the order list.
+
+    Includes the latest payment attempt's status and expiration, so the list
+    can offer "resume payment" for an order whose session is still open.
+    """
 
     class Meta:
         model = Order
@@ -116,6 +156,8 @@ class OrderListSerializer(serializers.ModelSerializer):
             "status",
             "total_price",
             "delivery_method_name",
+            "payment_status",
+            "payment_expires_at",
             "created_at",
         ]
         read_only_fields = fields
@@ -133,11 +175,10 @@ class SuperuserOrderListSerializer(OrderListSerializer):
         read_only_fields = fields
 
 
-class OrderSerializer(serializers.ModelSerializer):
+class OrderSerializer(PaymentStateSerializer, serializers.ModelSerializer):
     """Customer-facing representation: no sensitive customer data."""
 
     items = OrderItemSerializer(many=True, read_only=True)
-    payment_status = serializers.SerializerMethodField()
     custom_design = serializers.SerializerMethodField()
     # The saved snapshot code, not the current DeliveryMethod row.
     delivery_method = serializers.CharField(
@@ -152,6 +193,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "status",
             "total_price",
             "payment_status",
+            "payment_expires_at",
             "items",
             "custom_design",
             "shipping_address",
@@ -161,13 +203,6 @@ class OrderSerializer(serializers.ModelSerializer):
             "delivery_fee",
             "created_at",
         ]
-
-    @extend_schema_field(serializers.CharField(allow_null=True))
-    def get_payment_status(self, obj):
-        # Payments are prefetched; Payment.Meta orders newest first, so the
-        # prefetched list starts with the latest payment (no per-order query).
-        latest = next(iter(obj.payments.all()), None)
-        return latest.status if latest else None
 
     @extend_schema_field(CustomDesignSerializer(allow_null=True))
     def get_custom_design(self, obj):

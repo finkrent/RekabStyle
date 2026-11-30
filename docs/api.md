@@ -449,9 +449,16 @@ fields (no items, options, payments, shipping details, or custom design):
   "status": "pending",
   "total_price": "250000",
   "delivery_method_name": "Express delivery",
+  "payment_status": "pending",
+  "payment_expires_at": "2026-09-15T12:30:00Z",
   "created_at": "…"
 }
 ```
+
+`payment_status` is the newest attempt's status (`pending`, `success`, `failed`,
+or `null` before any attempt) and `payment_expires_at` the moment that attempt's
+session stops locking the order, so the list can offer to resume a stalled
+payment.
 
 Superuser results additionally include `"customer_full_name": "Ali Rezaei"`.
 Non-superuser staff receive the same summary without customer identity fields.
@@ -468,6 +475,7 @@ the list, the detail response contains the full order object:
   "status": "pending",
   "total_price": "250000",
   "payment_status": "success",
+  "payment_expires_at": "2026-09-15T12:30:00Z",
   "items": [
     {
       "id": 1,
@@ -509,6 +517,10 @@ the list, the detail response contains the full order object:
 
 - `payment_status` is the newest payment's status (`pending`, `success`,
   `failed`) or `null`.
+- `payment_expires_at` is when the newest attempt's session stops locking the
+  order, or `null` when no attempt exists. While a `pending` attempt is inside
+  that window the order cannot be edited; the scheduled `expire_payments` task
+  verifies and closes it afterwards.
 - `options` on each item is an array of immutable purchase-time option
   snapshots (`attribute_key`, `attribute_label`, `input_type`, `choice_key`,
   `choice_label`, `text_value`, `price_delta`; `choice_key`/`choice_label`
@@ -524,7 +536,7 @@ the list, the detail response contains the full order object:
   `null` here; the object appears only on historical orders.
 - Staff detail responses add `customer_phone_number`, `customer_national_id`,
   `customer_first_name`, `customer_last_name`, and `payments`
-  (`id`, `amount`, `status`, `authority`, `paid_at`, `created_at`,
+  (`id`, `amount`, `status`, `authority`, `paid_at`, `expires_at`, `created_at`,
   `needs_reconciliation`).
 
 ### PATCH /orders/{id}/
@@ -673,7 +685,7 @@ returns `409`; a stale untracked row is marked failed and retried.
 | --- | --- |
 | `200` | Recovered: `{"detail": "Payment session recovered. Redirect to payment_url.", "track_id": "123456789", "payment_url": "https://gateway.zibal.ir/start/123456789", "amount": "200000", "resumed": true}` |
 | `201` | Created: `{"detail": "Payment initiated. Redirect the customer to payment_url.", "track_id": "123456789", "payment_url": "https://gateway.zibal.ir/start/123456789", "amount": "200000", "resumed": false}` |
-| `400` | `{"order_id": ["This field is required."]}`, `{"delivery_method": ["Choose a delivery method."]}`, `{"delivery_method": ["This delivery method is not available."]}`, `{"detail": "An order must contain at least one item."}`, `{"detail": "This order has already been paid."}`, or `{"detail": "Orders in status 'processing' cannot be paid."}` |
+| `400` | `{"order_id": ["This field is required."]}`, `{"delivery_method": ["Choose a delivery method."]}`, `{"detail": "This delivery method is not available."}` (unknown code: `{"delivery_method": ["This delivery method is not available."]}`), `{"detail": "An order must contain at least one item."}`, `{"detail": "This order has already been paid."}`, or `{"detail": "Orders in status 'processing' cannot be paid."}` |
 | `409` | `{"detail": "A payment session is being created. Please retry shortly."}` |
 | `404` | Unknown or foreign order |
 | `502` | `{"detail": "…"}` — Zibal unreachable or rejected the request; the new payment attempt is stored as `failed` |
@@ -684,6 +696,15 @@ returns `409`; a stale untracked row is marked failed and retried.
 `mobile` and `nationalCode` fields. Zibal uses them to load the customer's cards
 and check card ownership; it can reject payment when the card's national code
 does not match the account's national ID.
+
+A session lives for `PAYMENT_PENDING_TIMEOUT_SECONDS` (30 minutes by default).
+For that long the order is locked: items, options, and the delivery method cannot
+change, and the order summary reports `payment_status` and
+`payment_expires_at`. The scheduled `manage.py expire_payments` task then
+verifies the session with Zibal and only closes an attempt that is really
+unpaid, marking it and its `pending` order `failed`. A payment completed in the
+meantime is still recorded as `success`. A closed order cannot be paid or edited;
+the customer places a new order.
 
 ### GET /payments/callback/
 

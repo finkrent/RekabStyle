@@ -13,6 +13,7 @@ class PaymentAdmin(admin.ModelAdmin):
         "needs_reconciliation",
         "authority",
         "paid_at",
+        "expires_at",
         "created_at",
     )
     list_filter = ("status", "needs_reconciliation")
@@ -25,6 +26,7 @@ class PaymentAdmin(admin.ModelAdmin):
         "needs_reconciliation",
         "result_code",
         "paid_at",
+        "expires_at",
         "created_at",
         "updated_at",
     )

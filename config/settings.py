@@ -95,7 +95,14 @@ TRUSTED_PROXY_IPS = _env_list("DJANGO_TRUSTED_PROXY_IPS", "127.0.0.1/32,::1/128"
 
 # Pending gateway sessions older than this are safe to retry. In-flight
 # initiation rows with no authority use the same timeout as crash recovery.
+# It is also the lifetime of a payment session: the order stays locked (no
+# item or delivery-method changes) until it expires.
 PAYMENT_PENDING_TIMEOUT_SECONDS = _env_int("PAYMENT_PENDING_TIMEOUT_SECONDS", 1800)
+# Extra time after a session expires before `manage.py expire_payments` closes
+# it. Closing always starts with a Zibal verification, never with an assumption.
+PAYMENT_EXPIRATION_GRACE_PERIOD_SECONDS = _env_int(
+    "PAYMENT_EXPIRATION_GRACE_PERIOD_SECONDS", 300
+)
 
 
 

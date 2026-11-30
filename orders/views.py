@@ -64,7 +64,8 @@ class OrderListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         if self.request.method == "GET":
-            queryset = Order.objects.all()
+            # The list reports the latest payment attempt's status/expiry.
+            queryset = Order.objects.prefetch_related("payments")
             if self.request.user.is_superuser:
                 return queryset.select_related("user")
             if self.request.user.is_staff:

@@ -68,6 +68,16 @@ Schedule expired-token cleanup:
 uv run python manage.py flushexpiredtokens
 ```
 
+Schedule `expire_payments` every few minutes. It verifies each expired payment
+session with Zibal and only then fails a confirmed unpaid attempt and its
+`pending` order, so a customer who paid at the last moment is still recorded as
+paid. A `--dry-run` flag lists what would be processed without changing
+anything:
+
+```cron
+*/5 * * * * cd /path/to/mimo-shop && uv run python manage.py expire_payments >> /var/log/mimo-shop/payment-expiry.log 2>&1
+```
+
 Schedule order and OTP cleanup once per day. Order cleanup removes pending
 orders with no payment attempts after 24 hours from creation and failed orders
 30 days after their last status update. It also deletes their payment records
