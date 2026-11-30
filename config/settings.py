@@ -288,6 +288,16 @@ if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
 
+# Force HTTPS
+SECURE_SSL_REDIRECT = True
+
+# HSTS: Start with a short period for testing.
+SECURE_HSTS_SECONDS = 3600
+
+# Do not apply HSTS to subdomains yet.
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_HSTS_PRELOAD = False
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
