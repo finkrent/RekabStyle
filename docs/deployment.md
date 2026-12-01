@@ -78,10 +78,16 @@ anything:
 */5 * * * * cd /path/to/mimo-shop && uv run python manage.py expire_payments >> /var/log/mimo-shop/payment-expiry.log 2>&1
 ```
 
-Schedule order and OTP cleanup once per day. Order cleanup removes pending
-orders with no payment attempts after 24 hours from creation and failed orders
-30 days after their last status update. It also deletes their payment records
-and custom-design image files; paid orders are never removed. OTP cleanup
+Schedule order and OTP cleanup once per day. Order cleanup removes an idle
+`pending` cart after 24 hours and an idle `failed` order after 30 days, and it
+only removes them when nothing in the order can represent money: every payment
+attempt must be failed, without a `needs_reconciliation` flag, without a
+`paid_at`, and either without a numeric Zibal track id or with a verify result
+of `202`. An order holding a pending attempt, a reconciliation flag, a recorded
+payment, or any other gateway answer is kept indefinitely - together with its
+payment history - for staff to reconcile or refund in Django Admin. Cleanup
+also deletes the custom-design image files of the orders it removes, and never
+touches paid, cancelled, processing, shipped, or delivered orders. OTP cleanup
 removes codes whose `expires_at` timestamp is more than 24 hours old, keeping
 recently expired codes available for that retention window. For example, add
 these cron entries, replacing the path with the application directory:
@@ -92,5 +98,7 @@ these cron entries, replacing the path with the application directory:
 ```
 
 Order retention can be overridden for a one-off run with `--pending-hours`
-and `--failed-days`. Monitor cleanup logs, failed payments, database growth,
-and media health.
+and `--failed-days`, and `--dry-run` lists every decision - deleted, kept, and
+why - without changing anything. Monitor cleanup logs (each removed order is
+recorded with its order number and payment attempts, each kept order with the
+evidence that kept it), failed payments, database growth, and media health.

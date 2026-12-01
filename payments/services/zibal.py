@@ -54,6 +54,13 @@ RESULTS = {
 }
 
 
+# Verify result for a session that was never paid. It is the only verify
+# answer that proves no money was captured; every other result code describes
+# a gateway error (merchant inactive, invalid amount, ...), not a payment that
+# is confirmed unpaid. Retention and expiration decisions rely on this.
+CONFIRMED_UNPAID_RESULT_CODE = 202
+
+
 class ZibalError(Exception):
     """Raised when the Zibal gateway cannot be used. Message is user-facing."""
 

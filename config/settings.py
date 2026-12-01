@@ -288,8 +288,10 @@ if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
 
-# Force HTTPS
-SECURE_SSL_REDIRECT = True
+# Force HTTPS. Tied to DEBUG because Django's test runner always forces
+# DEBUG=False: an unconditional redirect turns every test request into a 301.
+# Production sets DJANGO_DEBUG=False, so the redirect stays on there.
+SECURE_SSL_REDIRECT = not DEBUG
 
 # HSTS: Start with a short period for testing.
 SECURE_HSTS_SECONDS = 3600

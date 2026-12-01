@@ -126,6 +126,15 @@ attempts remain visible in Django Admin and staff payment summaries; the
 Payments admin list can filter by this flag. Reconciliation and refunds are
 manual, and no automatic refund is issued.
 
+Order retention follows the same principle. `manage.py cleanup_orders` removes
+an idle `pending` cart (24 hours) or `failed` order (30 days) only when every
+payment attempt attached to it is proven unpaid: failed, not flagged for
+reconciliation, no `paid_at`, and either no numeric Zibal track id or a verify
+result of `202`. Pending attempts, reconciliation rows, recorded payments, and
+attempts closed on any other gateway answer keep their order and payment
+history indefinitely for manual resolution, and an order whose custom design
+moved past `pending` is kept as designer work in progress.
+
 Customer payment SMS uses Kavenegar's `verify/lookup.json` endpoint, which can
 only send templates approved in the Kavenegar panel; tokens (order number,
 amount) are sanitized to latin letters and digits before sending. The

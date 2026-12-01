@@ -198,7 +198,9 @@ final state.
 The callback query is not proof of payment. Verification is server-side,
 amount-checked, and idempotent. A verified unsuccessful payment changes the
 order status to `failed`; the failed order remains visible until scheduled
-cleanup removes it after 30 days.
+cleanup removes it after 30 days. Cleanup never removes an order that still has
+a pending payment attempt or a payment flagged for reconciliation, so an
+unfinished or captured charge never disappears.
 
 Zibal always receives the account's mobile number and national ID as `mobile`
 and `nationalCode`. The customer must use a payment card associated with the

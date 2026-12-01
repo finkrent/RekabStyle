@@ -14,6 +14,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from orders.models import DeliveryMethod, Order
+from payments.management.commands.expire_payments import (
+    Command as ExpirePaymentsCommand,
+)
 from payments.models import Payment
 from payments.services.zibal import ZibalError
 from payments.tests import (
@@ -158,6 +161,32 @@ class ExpirePaymentsCommandTests(ExpirationTestBase):
         payment.refresh_from_db()
         self.assertEqual(payment.status, Payment.STATUS_PENDING)
         mock_verify.assert_not_called()
+
+    def test_a_flagged_attempt_is_never_failed_under_the_lock(self):
+        # The candidate query excludes flagged rows; a flag set concurrently
+        # (by a late callback) must also win inside the row lock.
+        payment = self._attempt()
+        Payment.objects.filter(pk=payment.pk).update(needs_reconciliation=True)
+
+        closed = ExpirePaymentsCommand._fail_attempt_and_order(payment)
+
+        payment.refresh_from_db()
+        self.assertFalse(closed)
+        self.assertEqual(payment.status, Payment.STATUS_PENDING)
+
+    @patch(VERIFY_TARGET)
+    def test_close_on_a_gateway_error_is_reported_as_ambiguous(self, mock_verify):
+        # Result 103 means "merchant is inactive": a gateway refusal, not proof
+        # that the session was never paid, so the log must say so.
+        mock_verify.return_value = self._verify_result(paid=False, result=103)
+        payment = self._attempt()
+
+        stdout, stderr = self._run(grace_period_seconds=0)
+
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, Payment.STATUS_FAILED)
+        self.assertIn("instead of 202", stderr)
+        self.assertNotIn("instead of 202", stdout)
 
 
 class ExpiredOrderLockTests(ExpirationTestBase):

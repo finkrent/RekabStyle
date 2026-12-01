@@ -10,7 +10,9 @@ session is verified with Zibal first, so a customer who paid at the last moment
 is still recorded as paid. Only a confirmed unpaid session is failed, and that
 also fails its pending order - the customer then places a new order instead of
 editing the locked one. Attempts flagged for reconciliation are left to staff
-and are not re-verified here.
+and are not re-verified here. A close that rested on any other gateway answer
+(a refusal such as "merchant inactive", not result 202) is reported as
+ambiguous, because only 202 proves the session was never paid.
 
 Schedule it from cron (or a systemd timer), for example every five minutes:
 
@@ -27,7 +29,7 @@ from django.utils import timezone
 from orders.models import Order
 from payments.models import Payment
 from payments.services.payments import PaymentError, verify_and_complete_payment
-from payments.services.zibal import ZibalError
+from payments.services.zibal import CONFIRMED_UNPAID_RESULT_CODE, ZibalError
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +137,7 @@ class Command(BaseCommand):
             ):
                 self._fail_attempt_and_order(payment)
                 payment.refresh_from_db()
+            self._warn_if_the_answer_is_ambiguous(label, payment)
             return self._report_closed(label, payment, detail=str(exc))
 
         payment.refresh_from_db()
@@ -170,6 +173,30 @@ class Command(BaseCommand):
         self.stdout.write(f"{label}: {OUTCOME_LABELS[SKIPPED]} ({reason}).")
         return SKIPPED
 
+    def _warn_if_the_answer_is_ambiguous(self, label, payment):
+        """Flag a close that rested on a gateway error instead of result 202.
+
+        Result 202 proves the customer never paid; every other result code is a
+        gateway refusal ("merchant inactive", ...), so a close based on it is
+        reported for staff review rather than treated as a settled session.
+        """
+        if payment.status == Payment.STATUS_PENDING or payment.needs_reconciliation:
+            return
+        if payment.result_code == CONFIRMED_UNPAID_RESULT_CODE:
+            return
+        logger.warning(
+            "Payment %s was closed on Zibal result %s, which does not confirm "
+            "an unpaid session.",
+            payment.pk,
+            payment.result_code,
+        )
+        self.stderr.write(
+            self.style.WARNING(
+                f"{label}: closed, but Zibal returned {payment.result_code} "
+                "instead of 202; no unpaid session was confirmed."
+            )
+        )
+
     # --- helpers --------------------------------------------------------
 
     @staticmethod
@@ -189,12 +216,16 @@ class Command(BaseCommand):
     def _fail_attempt_and_order(payment):
         """Fail the attempt, and its order while the order is still pending.
 
-        Returns False when the attempt was already settled by someone else, so
-        a concurrent callback or a second cron run stays harmless.
+        Returns False when the attempt was already settled - or flagged for
+        reconciliation - by someone else, so a concurrent callback or a second
+        cron run stays harmless.
         """
         with transaction.atomic():
             attempt = Payment.objects.select_for_update().get(pk=payment.pk)
-            if attempt.status != Payment.STATUS_PENDING:
+            if (
+                attempt.status != Payment.STATUS_PENDING
+                or attempt.needs_reconciliation
+            ):
                 return False
             attempt.status = Payment.STATUS_FAILED
             attempt.save(update_fields=["status", "updated_at"])
