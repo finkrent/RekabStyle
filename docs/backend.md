@@ -61,6 +61,15 @@ line snapshots its name and prices at checkout, so deleting a product only
 nulls that link and leaves every order's items, totals, and options intact.
 In Django Admin, products can be hard-deleted, or deactivated in bulk
 ("Deactivate selected products") to keep the row while making it unsellable.
+Two admin shortcuts speed up catalog entry: every Subcategory row links to the
+product add form with its category and subcategory already selected (Django
+pre-fills many-to-many fields from the query string, and "Save and add another"
+keeps it, so a batch shares one selection), and "Duplicate selected products"
+copies description, price, image reference, categories, and subcategories into
+an inactive draft whose slug is regenerated. Toman amounts (product price,
+attribute-choice and delivery price deltas) are edited with digit grouping
+(`1,500,000`); the admin accepts grouped, Persian, or Arabic-Indic digits and
+stores the plain amount, so API responses are unchanged.
 Users that hold history are never hard-deleted: `Order.user` and
 `TermsAcceptance.user` stay `PROTECT`, and staff disable such accounts with the
 "Deactivate selected users" bulk action, which also refuses login.

@@ -1,6 +1,10 @@
 ﻿from django import forms
 from django.contrib import admin
+from django.db import models
+from django.urls import reverse
+from django.utils.html import format_html
 
+from config.forms import ThousandsDecimalField, ThousandsSeparatorInput
 from products.models import (
     AttributeChoice,
     BestSeller,
@@ -47,16 +51,43 @@ class SubcategoryAdmin(admin.ModelAdmin):
     """Subcategories select the shared attributes that apply to them."""
 
     fields = ("category", "name", "slug", "is_active", "attributes")
-    list_display = ("name", "category", "is_active", "created_at")
+    list_display = ("name", "category", "add_product", "is_active", "created_at")
     list_filter = ("category", "is_active")
     search_fields = ("name",)
     list_select_related = ("category",)
     filter_horizontal = ("attributes",)
 
+    @admin.display(description="")
+    def add_product(self, obj):
+        """Open the product add form with this row already selected.
+
+        Django pre-fills many-to-many fields from the query string (see
+        ``ModelAdmin.get_changeform_initial_data``) and "Save and add another"
+        keeps it, so a batch of products is added without re-picking the
+        category and subcategory for every single one.
+        """
+        return format_html(
+            '<a href="{}?categories={}&subcategories={}">Add product</a>',
+            reverse("admin:products_product_add"),
+            obj.category_id,
+            obj.pk,
+        )
+
+
+DUPLICATE_SUFFIX = " (copy)"
+
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
     form = ProductAdminForm
+    # Toman amounts are rendered with grouping (1,500,000) both on the form
+    # and in the list_editable price cells.
+    formfield_overrides = {
+        models.DecimalField: {
+            "form_class": ThousandsDecimalField,
+            "widget": ThousandsSeparatorInput,
+        },
+    }
     fields = (
         "name",
         "slug",
@@ -75,7 +106,7 @@ class ProductAdmin(admin.ModelAdmin):
     list_editable = ("price", "is_active")
     readonly_fields = ("created_at", "updated_at")
     filter_horizontal = ("categories", "subcategories")
-    actions = ("deactivate_selected",)
+    actions = ("deactivate_selected", "duplicate_selected")
 
     @admin.action(description="Deactivate selected products")
     def deactivate_selected(self, request, queryset):
@@ -86,6 +117,33 @@ class ProductAdmin(admin.ModelAdmin):
         """
         updated = queryset.update(is_active=False)
         self.message_user(request, f"{updated} product(s) deactivated.")
+
+    @admin.action(description="Duplicate selected products")
+    def duplicate_selected(self, request, queryset):
+        """Copy products as inactive drafts with a fresh slug.
+
+        The copy keeps the description, price, image reference, categories and
+        subcategories, so a near-identical product is adjusted instead of being
+        re-entered from scratch. Copies start inactive so a draft never goes
+        live by accident, and their (empty) slug is regenerated uniquely by
+        AutoSlugField - reusing the original slug would violate the unique
+        constraint.
+        """
+        duplicated = 0
+        for product in queryset.prefetch_related("categories", "subcategories"):
+            copy = Product.objects.create(
+                name=f"{product.name}{DUPLICATE_SUFFIX}",
+                description=product.description,
+                price=product.price,
+                image=product.image,  # same file, no second upload
+                is_active=False,
+            )
+            copy.categories.set(product.categories.all())
+            copy.subcategories.set(product.subcategories.all())
+            duplicated += 1
+        self.message_user(
+            request, f"{duplicated} product(s) duplicated as inactive drafts."
+        )
 
     @admin.display(description="Categories")
     def categories_summary(self, obj):
@@ -113,6 +171,13 @@ class AttributeChoiceInline(admin.TabularInline):
 
     model = AttributeChoice
     extra = 1
+    # The price delta is a Toman amount too: show it with grouping.
+    formfield_overrides = {
+        models.DecimalField: {
+            "form_class": ThousandsDecimalField,
+            "widget": ThousandsSeparatorInput,
+        },
+    }
 
 
 @admin.register(ProductAttribute)

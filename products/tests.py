@@ -1,13 +1,18 @@
-﻿from django.core.exceptions import ValidationError
+﻿from decimal import Decimal
 from unittest.mock import Mock
 
 from django.contrib import admin
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
-from products.admin import ProductAdminForm
+from config.forms import ThousandsDecimalField
+from products.admin import DUPLICATE_SUFFIX, ProductAdminForm
 from products.models import AttributeChoice, BestSeller, Category, Product, ProductAttribute, Subcategory
+
+User = get_user_model()
 
 
 PRODUCT_LIST_URL = reverse("product-list")
@@ -773,3 +778,138 @@ class ProductListOptionsTests(TestCase):
         response = self.client.get(PRODUCT_LIST_URL, {"subcategory": self.retired.pk})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["options"], [])
+
+
+class ProductAdminEntryConvenienceTests(TestCase):
+    """Staff shortcuts for entering many products: adding from a subcategory,
+    duplicating a product, and grouped Toman amounts."""
+
+    def setUp(self):
+        self.category = Category.objects.create(name="Auto")
+        self.mats = Subcategory.objects.create(category=self.category, name="Floor Mats")
+        self.product = Product.objects.create(
+            name="Mat X", description="A floor mat", price=1500000
+        )
+        self.product.categories.add(self.category)
+        self.product.subcategories.add(self.mats)
+        superuser = User.objects.create_superuser(
+            phone_number="09121111111", password="admin-pass-123"
+        )
+        self.client.force_login(superuser)
+
+    def test_subcategory_list_links_to_a_prefilled_add_form(self):
+        response = self.client.get(reverse("admin:products_subcategory_changelist"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            f'{reverse("admin:products_product_add")}?categories={self.category.pk}'
+            f"&subcategories={self.mats.pk}",
+        )
+
+    def test_add_form_prefills_category_and_subcategory_from_the_url(self):
+        response = self.client.get(
+            reverse("admin:products_product_add"),
+            {"categories": self.category.pk, "subcategories": self.mats.pk},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        # Django fills many-to-many fields from the query string, and
+        # "Save and add another" keeps it, so the next blank form stays
+        # pre-selected with the same category and subcategory.
+        form = response.context["adminform"].form
+        self.assertEqual(form["categories"].value(), [str(self.category.pk)])
+        self.assertEqual(form["subcategories"].value(), [str(self.mats.pk)])
+
+    def test_add_form_saves_a_grouped_price(self):
+        response = self.client.post(
+            reverse("admin:products_product_add"),
+            {
+                "name": "Mat Y",
+                "slug": "",
+                "description": "",
+                "price": "1,500,000",
+                "categories": [self.category.pk],
+                "subcategories": [self.mats.pk],
+                "is_active": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Product.objects.get(name="Mat Y").price, Decimal("1500000"))
+
+    def test_change_form_shows_the_price_with_grouping(self):
+        response = self.client.get(
+            reverse("admin:products_product_change", args=[self.product.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'value="1,500,000"')
+
+    def test_changelist_price_editor_shows_and_saves_grouping(self):
+        changelist_url = reverse("admin:products_product_changelist")
+        self.assertContains(self.client.get(changelist_url), 'value="1,500,000"')
+
+        response = self.client.post(
+            changelist_url,
+            {
+                "form-TOTAL_FORMS": "1",
+                "form-INITIAL_FORMS": "1",
+                "form-MIN_NUM_FORMS": "0",
+                "form-MAX_NUM_FORMS": "1000",
+                "form-0-id": str(self.product.pk),
+                "form-0-price": "2,750,000",
+                "_save": "Save",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.price, Decimal("2750000"))
+
+    def test_duplicate_action_copies_the_product_as_an_inactive_draft(self):
+        response = self.client.post(
+            reverse("admin:products_product_changelist"),
+            {
+                "action": "duplicate_selected",
+                "_selected_action": [str(self.product.pk)],
+                "index": "0",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        copy = Product.objects.get(name=f"Mat X{DUPLICATE_SUFFIX}")
+        self.assertEqual(copy.price, self.product.price)
+        self.assertEqual(copy.description, self.product.description)
+        self.assertEqual(list(copy.categories.all()), [self.category])
+        self.assertEqual(list(copy.subcategories.all()), [self.mats])
+        self.assertFalse(copy.is_active)
+        self.assertNotEqual(copy.slug, self.product.slug)
+        self.assertEqual(copy.slug, "mat-x-copy")
+
+
+class ProductAdminFormFieldTests(SimpleTestCase):
+    """The admin fields are wired without touching the database."""
+
+    def _request(self):
+        request = RequestFactory().get("/admin/products/product/")
+        request.user = Mock(is_superuser=True, is_staff=True, is_active=True)
+        request.user.has_perm.return_value = True
+        return request
+
+    def test_change_form_price_groups_digits(self):
+        form_class = admin.site._registry[Product].get_form(self._request())
+
+        field = form_class.base_fields["price"]
+
+        self.assertIsInstance(field, ThousandsDecimalField)
+        self.assertEqual(field.widget.format_value(Decimal("1500000")), "1,500,000")
+
+    def test_changelist_price_editor_groups_digits(self):
+        # The list_editable column is built from the same admin overrides.
+        form_class = admin.site._registry[Product].get_changelist_form(self._request())
+
+        field = form_class.base_fields["price"]
+
+        self.assertIsInstance(field, ThousandsDecimalField)
+        self.assertEqual(field.widget.format_value(Decimal("1500000")), "1,500,000")

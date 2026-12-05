@@ -1,5 +1,7 @@
 ﻿from django.contrib import admin
+from django.db import models
 
+from config.forms import ThousandsDecimalField, ThousandsSeparatorInput
 from orders.models import (
     CustomDesign,
     CustomDesignImage,
@@ -88,6 +90,13 @@ class DeliveryMethodAdmin(admin.ModelAdmin):
     list_filter = ("is_active",)
     search_fields = ("name", "code")
     ordering = ("name",)
+    # The fee is a Toman amount: show it with grouping (150,000).
+    formfield_overrides = {
+        models.DecimalField: {
+            "form_class": ThousandsDecimalField,
+            "widget": ThousandsSeparatorInput,
+        },
+    }
 
 
 class CustomDesignImageInline(admin.TabularInline):

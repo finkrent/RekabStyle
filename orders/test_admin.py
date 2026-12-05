@@ -1,11 +1,15 @@
+from decimal import Decimal
+from unittest.mock import Mock
+
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.db.models.deletion import ProtectedError
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 
+from config.forms import ThousandsDecimalField
 from orders.admin import OrderItemOptionAdmin
-from orders.models import Order, OrderItem, OrderItemOption
+from orders.models import DeliveryMethod, Order, OrderItem, OrderItemOption
 from products.models import AttributeChoice, Product, ProductAttribute
 
 from .tests import OrderTestBase
@@ -182,4 +186,19 @@ class UserSoftDeleteTests(OrderTestBase):
         user.refresh_from_db()
         self.assertFalse(user.is_active)
         self.assertTrue(Order.objects.filter(pk=order.pk).exists())
+class DeliveryMethodAdminAmountTests(TestCase):
+    """The delivery fee is a Toman amount shown with grouping in the admin."""
+
+    def test_price_delta_is_edited_with_grouping(self):
+        model_admin = admin.site._registry[DeliveryMethod]
+        request = RequestFactory().get("/admin/orders/deliverymethod/")
+        request.user = Mock()
+        request.user.has_perm.return_value = True
+
+        field = model_admin.get_form(request).base_fields["price_delta"]
+
+        self.assertIsInstance(field, ThousandsDecimalField)
+        self.assertEqual(field.widget.format_value(Decimal("150000")), "150,000")
+
+
 
