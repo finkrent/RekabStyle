@@ -606,3 +606,28 @@ class DebugOtpTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("debug_code", response.data)
         mock_send.assert_called_once()
+
+
+class UserAdminDeactivationTests(TestCase):
+    """Bulk 'Deactivate selected users' is the soft-delete path for users."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(phone_number="09120000002")
+        self.superuser = User.objects.create_superuser(
+            phone_number="09111111111", password="admin-pass-123"
+        )
+        self.client.force_login(self.superuser)
+
+    def test_deactivate_action_disables_the_selected_user(self):
+        url = reverse("admin:accounts_user_changelist")
+
+        response = self.client.post(
+            url,
+            {"action": "deactivate_selected", "_selected_action": [self.user.pk]},
+            follow=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+

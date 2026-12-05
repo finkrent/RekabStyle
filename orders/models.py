@@ -121,7 +121,17 @@ class OrderItem(models.Model):
     """
 
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="items")
-    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="order_items")
+    # SET_NULL (not PROTECT) so a product can be removed from the catalog even
+    # after it was ordered. The line is self-contained: product_name and the
+    # prices below are snapshotted at checkout, so deleting the Product only
+    # nulls this pointer and never changes what the order shows or totals.
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="order_items",
+    )
     product_name = models.CharField("Product name", max_length=200)
     unit_price = models.DecimalField("Unit price (Toman)", max_digits=12, decimal_places=0)
     quantity = models.PositiveIntegerField("Quantity", default=1)

@@ -56,6 +56,15 @@ superusers can delete orders and their item-option snapshots; protected
 relations, including payments, can still prevent deletion. Ordinary staff
 cannot delete item-option snapshots.
 
+Product deletion is supported. `OrderItem.product` uses `SET_NULL` and each
+line snapshots its name and prices at checkout, so deleting a product only
+nulls that link and leaves every order's items, totals, and options intact.
+In Django Admin, products can be hard-deleted, or deactivated in bulk
+("Deactivate selected products") to keep the row while making it unsellable.
+Users that hold history are never hard-deleted: `Order.user` and
+`TermsAcceptance.user` stay `PROTECT`, and staff disable such accounts with the
+"Deactivate selected users" bulk action, which also refuses login.
+
 Custom designs are one-to-one with orders, link selected items, and store
 re-encoded Pillow images under `designs/YYYY/MM/`.
 The custom-design *intake* is feature-flagged: with

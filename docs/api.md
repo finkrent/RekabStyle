@@ -515,6 +515,11 @@ the list, the detail response contains the full order object:
   later never changes existing orders. Orders created before delivery methods
   existed report an empty code/name and a `0` fee.
 
+- `product` on each item is the current product id, or `null` when that product
+  was deleted from the catalog. `product_name`, `unit_price`, and `total_price`
+  are checkout-time snapshots, so order history renders and totals the same
+  whether or not the product row still exists.
+
 - `payment_status` is the newest payment's status (`pending`, `success`,
   `failed`) or `null`.
 - `payment_expires_at` is when the newest attempt's session stops locking the

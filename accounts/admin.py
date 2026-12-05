@@ -23,6 +23,7 @@ class UserAdmin(BaseUserAdmin):
     list_filter = ("is_staff", "is_active")
     search_fields = ("phone_number", "national_id", "first_name", "last_name")
     ordering = ("-date_joined",)
+    actions = ("deactivate_selected",)
     readonly_fields = (
         "last_login",
         "date_joined",
@@ -55,6 +56,16 @@ class UserAdmin(BaseUserAdmin):
             },
         ),
     )
+
+    @admin.action(description="Deactivate selected users")
+    def deactivate_selected(self, request, queryset):
+        """Soft-delete: users with orders or terms acceptances must be kept.
+
+        A hard delete is blocked by those PROTECT relations, so disabling the
+        account (which also refuses login) is the supported removal path.
+        """
+        updated = queryset.update(is_active=False)
+        self.message_user(request, f"{updated} user(s) deactivated.")
 
     @admin.display(description="Rules accepted at")
     def rules_accepted_at(self, obj):

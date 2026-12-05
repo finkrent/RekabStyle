@@ -75,6 +75,17 @@ class ProductAdmin(admin.ModelAdmin):
     list_editable = ("price", "is_active")
     readonly_fields = ("created_at", "updated_at")
     filter_horizontal = ("categories", "subcategories")
+    actions = ("deactivate_selected",)
+
+    @admin.action(description="Deactivate selected products")
+    def deactivate_selected(self, request, queryset):
+        """Soft-delete: hide products from the storefront without deleting them.
+
+        Deleting a product also works now (order-item links are SET_NULL), but
+        deactivation keeps the row for reporting while making it unsellable.
+        """
+        updated = queryset.update(is_active=False)
+        self.message_user(request, f"{updated} product(s) deactivated.")
 
     @admin.display(description="Categories")
     def categories_summary(self, obj):
