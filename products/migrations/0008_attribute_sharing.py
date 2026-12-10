@@ -101,6 +101,11 @@ def split_shared_attributes(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
+        # The data migration below re-points historical OrderItemOption
+        # snapshots, so the orders table must exist before it runs: without
+        # this edge a fresh database applies products.0008 first and
+        # apps.get_model("orders", ...) raises LookupError.
+        ('orders', '0005_orderitemoption'),
         ('products', '0007_productattribute_attributechoice_and_more'),
     ]
 
