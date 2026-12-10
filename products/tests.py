@@ -85,6 +85,53 @@ class ProductApiTests(TestCase):
             response = self.client.get(PRODUCT_LIST_URL, {"subcategory": subcategory.pk})
             self.assertEqual(response.data["count"], 1)
 
+    def test_subcategory_filter_lists_active_products_before_inactive(self):
+        # Newer than "Phone X", but unavailable: availability wins over recency
+        # so a sellable product is never pushed below a retired one.
+        retired = Product.objects.create(name="Retired Phone", price=1000, is_active=False)
+        retired.subcategories.add(self.phones)
+
+        response = self.client.get(PRODUCT_LIST_URL, {"subcategory": self.phones.pk})
+
+        self.assertEqual(
+            [(item["name"], item["is_active"]) for item in response.data["results"]],
+            [("Phone X", True), ("Retired Phone", False)],
+        )
+
+    def test_subcategory_filter_keeps_newest_first_within_each_group(self):
+        for name, is_active in (("Old Draft", False), ("New Phone", True)):
+            product = Product.objects.create(name=name, price=1000, is_active=is_active)
+            product.subcategories.add(self.phones)
+
+        response = self.client.get(PRODUCT_LIST_URL, {"subcategory": self.phones.pk})
+
+        self.assertEqual(
+            [item["name"] for item in response.data["results"]],
+            ["New Phone", "Phone X", "Old Draft"],
+        )
+
+    def test_every_product_listing_lists_active_products_before_inactive(self):
+        # Availability-first is not specific to ?subcategory=: plain,
+        # category-filtered, and search listings follow the same rule. An
+        # unavailable product stays visible but never outranks a sellable one.
+        retired = Product.objects.create(name="Retired Phone", price=1000, is_active=False)
+        retired.categories.add(self.electronics)
+        retired.subcategories.add(self.phones)
+
+        shapes = (
+            ("plain", {}),
+            ("category", {"category": self.electronics.pk}),
+            ("subcategory", {"subcategory": self.phones.pk}),
+            ("search", {"q": "phone"}),
+        )
+        for listing, params in shapes:
+            with self.subTest(listing=listing):
+                results = self.client.get(PRODUCT_LIST_URL, params).data["results"]
+                availability = [item["is_active"] for item in results]
+                self.assertEqual(availability, sorted(availability, reverse=True))
+                self.assertTrue(availability[0])
+                self.assertFalse(availability[-1])
+
     def test_subcategory_filter_ignores_unassigned_subcategory(self):
         # "Audio" exists but is not assigned to the product.
         response = self.client.get(PRODUCT_LIST_URL, {"subcategory": self.audio.pk})
@@ -380,6 +427,19 @@ class SubcategoryDetailProductsTests(TestCase):
         self.assertEqual(response.data["slug"], "mobile-phones")
         products = {item["name"]: item for item in response.data["products"]}
         self.assertFalse(products["Hidden"]["is_active"])
+
+    def test_detail_embeds_active_products_before_inactive(self):
+        # Created after "Hidden", so newest-first ordering also holds inside the
+        # unavailable group: availability wins, recency orders within it.
+        retired = Product.objects.create(name="Retired", price=1000, is_active=False)
+        retired.subcategories.add(self.phones)
+
+        response = self.client.get(reverse("subcategory-detail", args=[self.phones.pk]))
+
+        self.assertEqual(
+            [(item["name"], item["is_active"]) for item in response.data["products"]],
+            [("Phone X", True), ("Retired", False), ("Hidden", False)],
+        )
 
     def test_embedded_product_carries_core_fields(self):
         response = self.client.get(reverse("subcategory-detail", args=[self.phones.pk]))

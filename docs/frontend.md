@@ -83,7 +83,10 @@ an explicit `?subcategory=<id>` when the product belongs to several.
 Product lists, subcategory details, and best-seller lists include unavailable
 products. When `is_active` is `false`, render the product card as unavailable
 (for example, gray it out) and disable its purchase controls. The backend
-rejects checkout for inactive products even if a client submits one.
+rejects checkout for inactive products even if a client submits one. Product
+lists and subcategory details already place unavailable products after the
+available ones (newest first inside each group), so render `results` in the
+returned order; best-seller lists keep their curated position order instead.
 
 ### Checkout (normal, JSON)
 

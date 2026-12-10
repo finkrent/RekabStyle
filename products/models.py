@@ -1,7 +1,7 @@
 ﻿from django.core.exceptions import ValidationError
 from django.db import models
 
-from .fields import AutoSlugField, AutoSlugManager
+from .fields import AutoSlugField, AutoSlugManager, AutoSlugQuerySet
 
 
 class TimestampedModel(models.Model):
@@ -61,8 +61,25 @@ class Subcategory(TimestampedModel):
         return f"{self.category.name} / {self.name}"
 
 
+class ProductQuerySet(AutoSlugQuerySet):
+    """Product queries shared by the public catalog endpoints."""
+
+    def available_first(self):
+        """Catalog listing order: sellable products before unavailable ones.
+
+        Within each group the newest product comes first; ``id`` breaks ties so
+        sequential pages cannot duplicate or drop rows. Ordering by a boolean
+        descending sorts ``True`` above ``False`` on every supported backend,
+        so no CASE expression is needed.
+        """
+        return self.order_by("-is_active", "-created_at", "-id")
+
+
+ProductManager = models.Manager.from_queryset(ProductQuerySet)
+
+
 class Product(TimestampedModel):
-    objects = AutoSlugManager()
+    objects = ProductManager()
 
     categories = models.ManyToManyField(
         Category,

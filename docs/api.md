@@ -15,8 +15,9 @@ results per page (`?page=<n>`): `GET /categories/`, `GET /orders/`, and
 `GET /accounts/addresses/`. `GET /products/` is fixed at 8 products per
 page and clients cannot override the page size; `next` is the full URL of
 the following page (carrying filters such as `?subcategory=` and `?q=`)
-and is `null` after the last page. Products are ordered newest first with
-the id as tiebreaker, which keeps sequential pages stable.
+and is `null` after the last page. Products are ordered available first
+(`is_active` true), newest first within each group, with the id as the
+tiebreaker that keeps sequential pages stable.
 
 Unpaginated arrays: `GET /subcategories/`, `GET /categories/{id}/subcategories/`,
 and `GET /best-sellers/`. Nested arrays (profile `addresses`, order `items`,
@@ -258,6 +259,12 @@ Search trims surrounding whitespace; a blank `q` equals omitting the parameter.
 Filters combine with AND. Submit search on Enter or a search-button action — the
 API is not meant to be queried per keystroke.
 
+Results are ordered available products first (`is_active` true), newest first
+within each group, with the id as the tiebreaker. The rule is the same for every
+filter combination — plain, `?category=`, `?subcategory=`, and `?q=` — so an
+unavailable product never outranks a sellable one; `GET /best-sellers/` is the
+exception, where the curated position order applies.
+
 Product object:
 
 ```json
@@ -363,9 +370,10 @@ Subcategory objects include a `slug`.
 `200` with one subcategory object (`id`, `name`, `slug`, `category`,
 `category_name`, `is_active`), an `options` array, and a `products` array of
 that subcategory's products — active and inactive (each carries `is_active`).
-Each product uses the product object shape described above. The list endpoint
-does not embed products or options. Returns `404` for an unknown or inactive
-subcategory.
+The `products` array is ordered like `GET /products/?subcategory=<id>`:
+available products first, newest first within each group. Each product uses the
+product object shape described above. The list endpoint does not embed products
+or options. Returns `404` for an unknown or inactive subcategory.
 
 `options` is a single array of the active attributes selected on the
 subcategory — the same shape and choice objects as `GET /products/{id}/`, so a
@@ -405,9 +413,10 @@ Example:
 ### GET /best-sellers/
 
 Unpaginated array of product objects curated in Django Admin, ordered by
-position (lower first; ties break newest first). Inactive curated products
-appear with `"is_active": false` so the storefront can show them as
-unavailable.
+position (lower first; ties break newest first). The curated position order is
+authoritative here: the availability-first order of the product list does not
+apply. Inactive curated products appear with `"is_active": false` so the
+storefront can show them as unavailable.
 
 ## Delivery methods
 

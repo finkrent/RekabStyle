@@ -33,9 +33,11 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
 
     Filters: ?category=<id>, ?subcategory=<id>, ?q=<text>.
     The category/subcategory filters match any of the product's (many)
-    categories/subcategories. With ?subcategory= the paginated list also
-    carries a top-level `options` array — the active attributes of that
-    subcategory, once for the whole result set (see _list_options).
+    categories/subcategories. Results are ordered available products first
+    and, within each group, newest first; inactive products still appear so
+    clients can render them as unavailable. With ?subcategory= the paginated
+    list also carries a top-level `options` array — the active attributes of
+    that subcategory, once for the whole result set (see _list_options).
     """
 
     serializer_class = ProductSerializer
@@ -65,9 +67,12 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
                 queryset = queryset.none()
             if search:
                 queryset = queryset.filter(Q(name__icontains=search) | Q(description__icontains=search))
-        # Stable ordering: created_at alone may tie, which lets rows
-        # duplicate or disappear between sequential pages.
-        return queryset.order_by("-created_at", "-id")
+        # Availability-first order for every list shape (plain, category,
+        # subcategory, search): a sellable product is never pushed below a
+        # retired one. Within each group the product list stays newest first,
+        # with the id as tiebreaker so rows cannot duplicate or disappear
+        # between sequential pages.
+        return queryset.available_first()
 
     def get_serializer_class(self):
         if self.action == "retrieve":
@@ -128,7 +133,12 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class SubcategoryViewSet(viewsets.ReadOnlyModelViewSet):
-    """Public subcategory list/detail. Filter: ?category=<id>"""
+    """Public subcategory list/detail. Filter: ?category=<id>
+
+    The detail embeds the subcategory's products (available ones first, newest
+    first within each group) so a storefront can render a whole listing from
+    one call.
+    """
 
     pagination_class = None
 
@@ -149,7 +159,7 @@ class SubcategoryViewSet(viewsets.ReadOnlyModelViewSet):
                 ),
                 Prefetch(
                     "products",
-                    queryset=Product.objects.all().prefetch_related(
+                    queryset=Product.objects.available_first().prefetch_related(
                         "categories", "subcategories"
                     ),
                 ),

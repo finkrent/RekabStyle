@@ -18,12 +18,15 @@ Views adapt HTTP requests. Serializers validate input, services own business
 rules and transactions, and provider modules isolate external HTTP calls.
 Follow `serializer -> service -> model/provider -> response` when adding work.
 
-Product search is implemented in `ProductViewSet.get_queryset`. It starts from
-the active-product queryset and adds one `Q` filter for `name` or `description`
-when `search.strip()` is non-empty. DRF evaluates the catalog queryset once
-when building the response, with the bounded related-object prefetches already
-defined by the view; it does not perform work per input character. Clients
-should submit on Enter or an explicit search-button action.
+Product search is implemented in `ProductViewSet.get_queryset`. It adds one `Q`
+filter for `name` or `description` when `search.strip()` is non-empty. Inactive
+products stay in the catalog (clients render them as unavailable), but every
+listing order puts them after the available ones through
+`ProductQuerySet.available_first()`: newest first inside each group, with the id
+as the tiebreaker that keeps sequential pages stable. DRF evaluates the catalog
+queryset once when building the response, with the bounded related-object
+prefetches already defined by the view; it does not perform work per input
+character. Clients should submit on Enter or an explicit search-button action.
 
 ## Domain behavior
 
