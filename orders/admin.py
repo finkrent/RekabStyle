@@ -55,6 +55,7 @@ class OrderAdmin(admin.ModelAdmin):
         "order_number",
         "id",
         "customer_phone",
+        "customer_full_name",
         "status",
         "delivery_method_name",
         "total_price",
@@ -66,6 +67,7 @@ class OrderAdmin(admin.ModelAdmin):
         "id",
         "order_number",
         "total_price",
+        "customer_full_name",
         "shipping_address",
         "shipping_postal_code",
         "delivery_method",
@@ -80,6 +82,10 @@ class OrderAdmin(admin.ModelAdmin):
     @admin.display(description="Customer phone", ordering="user__phone_number")
     def customer_phone(self, obj):
         return obj.user.phone_number
+    
+    @admin.display(description="Customer full name")
+    def customer_full_name(self, obj):
+        return obj.user.get_full_name() or "-"
 
 
 @admin.register(DeliveryMethod)
